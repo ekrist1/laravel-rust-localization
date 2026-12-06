@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use laravel::http::client;
 use laravel::testing::prelude::*;
-use laravel_rust_localization::{
+use laravel_rust_translation::{
     LibreTranslate, LocalizationConfig, LocalizationServiceProvider, MachineTranslator,
 };
 use serde_json::{Value, json};

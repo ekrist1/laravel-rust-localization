@@ -21,4 +21,4 @@ First public beta.
 - `libretranslate` feature: `MachineTranslator` trait, `LibreTranslate` client with batching and caching, and the `lang:translate` command.
 - `lang:publish` and `lang:missing` console commands.
 
-[0.1.0-beta.1]: https://crates.io/crates/laravel-rust-localization/0.1.0-beta.1
+[0.1.0-beta.1]: https://crates.io/crates/laravel-rust-translation/0.1.0-beta.1

@@ -32,7 +32,7 @@
 <a name="introduction"></a>
 ## Introduction
 
-`laravel-rust-localization` brings Laravel's localization features to Laravel for Rust as an optional package. It provides a convenient way to retrieve strings in multiple languages from JSON files in your application's `lang` directory, negotiate the active locale per request, handle parameter casing and pluralization, and optionally connect to a [LibreTranslate](https://libretranslate.com/) server for machine translation.
+`laravel-rust-translation` brings Laravel's localization features to Laravel for Rust as an optional package. It provides a convenient way to retrieve strings in multiple languages from JSON files in your application's `lang` directory, negotiate the active locale per request, handle parameter casing and pluralization, and optionally connect to a [LibreTranslate](https://libretranslate.com/) server for machine translation.
 
 Because a Laravel for Rust server handles many requests concurrently in one process, the active locale is stored in [the request context](https://github.com/laravel/rust-framework/blob/0.x/docs/context.md) rather than a global variable. Concurrent users never interfere with one another, and the locale flows automatically into views and queued jobs.
 
@@ -42,22 +42,22 @@ Because a Laravel for Rust server handles many requests concurrently in one proc
 <a name="installation"></a>
 ## Installation
 
-Add `laravel-rust-localization` to your application, enabling the optional Cargo features that match the parts of Laravel your application uses:
+Add `laravel-rust-translation` to your application, enabling the optional Cargo features that match the parts of Laravel your application uses:
 
 ```shell
-cargo add laravel-rust-localization@0.1.0-beta.1 --features minijinja,inertia
+cargo add laravel-rust-translation@0.1.0-beta.1 --features minijinja,inertia
 ```
 
 ```toml
 # Cargo.toml
 [dependencies]
-laravel-rust-localization = { version = "0.1.0-beta.1", features = ["minijinja", "inertia"] }
+laravel-rust-translation = { version = "0.1.0-beta.1", features = ["minijinja", "inertia"] }
 ```
 
 | Feature | Enables |
 | --- | --- |
 | `minijinja` | The `__()`, `trans()`, `trans_choice()`, and `locale()` template functions in MiniJinja views. |
-| `inertia` | `laravel_rust_localization::inertia::shared()` for sharing the active locale and translation dictionary with Inertia pages. |
+| `inertia` | `laravel_rust_translation::inertia::shared()` for sharing the active locale and translation dictionary with Inertia pages. |
 | `libretranslate` | The `MachineTranslator` trait contract, the `LibreTranslate` HTTP client, and the `lang:translate` console command. |
 
 <a name="registering-the-service-provider"></a>
@@ -69,7 +69,7 @@ Activate the package by registering `LocalizationServiceProvider` in your applic
 // src/app.rs
 use laravel::foundation::ApplicationBuilder;
 use laravel::Application;
-use laravel_rust_localization::LocalizationServiceProvider;
+use laravel_rust_translation::LocalizationServiceProvider;
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
@@ -125,7 +125,7 @@ When a translation key does not exist in the active locale, the translator autom
 You may also override any field programmatically in `src/app.rs` using `with_config`:
 
 ```rust
-use laravel_rust_localization::LocalizationConfig;
+use laravel_rust_translation::LocalizationConfig;
 
 Application::configure()
     .with_providers(|providers| {
@@ -147,7 +147,7 @@ Application::configure()
 Use `locale`, `is_locale`, and `set_locale` anywhere inside a request, console command, or queued job:
 
 ```rust
-use laravel_rust_localization::prelude::*;
+use laravel_rust_translation::prelude::*;
 
 let current = locale();
 
@@ -164,7 +164,7 @@ set_locale("fr");
 To run a single operation in another locale (such as rendering an email in a recipient's preferred language), use `with_locale`. The locale applies only to the future you pass, so concurrent futures (`join!`, `join_all`) and the surrounding request keep their own locale, and nothing has to be restored afterwards:
 
 ```rust
-use laravel_rust_localization::with_locale;
+use laravel_rust_translation::with_locale;
 
 let subject = with_locale("es", async { t!("mail.order_shipped.subject") }).await;
 ```
@@ -173,7 +173,7 @@ Implement `HasLocalePreference` on your `User` model and use `with_preferred_loc
 
 ```rust
 // src/models/user.rs
-use laravel_rust_localization::HasLocalePreference;
+use laravel_rust_translation::HasLocalePreference;
 
 impl HasLocalePreference for User {
     fn preferred_locale(&self) -> Option<&str> {
@@ -184,7 +184,7 @@ impl HasLocalePreference for User {
 
 ```rust
 use laravel::mail;
-use laravel_rust_localization::with_preferred_locale;
+use laravel_rust_translation::with_preferred_locale;
 
 with_preferred_locale(&user, async {
     mail::to(&user.email).send(OrderShipped { order_id: order.id }).await
@@ -216,7 +216,7 @@ Matching ignores case and treats `-` and `_` alike, so `pt-br` selects a locale 
 `SetLocale` also shares `app_locale` with server-rendered views and sets the `Content-Language` response header. Both follow `set_locale` calls made by your handler, so the header always describes the language of the response. To keep the middleware but drop the header, replace it in `src/app.rs`:
 
 ```rust
-use laravel_rust_localization::SetLocale;
+use laravel_rust_translation::SetLocale;
 
 .with_middleware(|middleware, _| {
     middleware.replace(SetLocale::new().without_content_language_header());
@@ -236,7 +236,7 @@ To let users choose their preferred language and persist it in their session, ad
 // src/http/handlers/locale.rs
 use laravel::config::Section;
 use laravel::prelude::*;
-use laravel_rust_localization::LocalizationConfig;
+use laravel_rust_translation::LocalizationConfig;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -324,7 +324,7 @@ When a key exists in both places, the `{locale}.json` entry wins, as in Laravel 
 Use the `t!` macro or `__` helper anywhere inside the application: in handlers on any route (`web` or `api`), in tasks spawned with `laravel::task::spawn`, in queued jobs, and in console commands:
 
 ```rust
-use laravel_rust_localization::prelude::*;
+use laravel_rust_translation::prelude::*;
 
 pub async fn show() -> String {
     let heading = t!("messages.welcome");
@@ -343,7 +343,7 @@ You may also take `Inject<Translator>` (or resolve it with `laravel::resolve::<T
 
 ```rust
 use laravel::prelude::*;
-use laravel_rust_localization::Translator;
+use laravel_rust_translation::Translator;
 
 pub async fn show(translator: Inject<Translator>) -> String {
     translator.get("messages.welcome", &[])
@@ -451,7 +451,7 @@ When no selector matches, the plural form is chosen by the locale's plural rules
 To log or report missing keys whenever a translation cannot be found in either the active or fallback locale, register a handler in `booted` inside `src/app.rs`:
 
 ```rust
-use laravel_rust_localization::Translator;
+use laravel_rust_translation::Translator;
 
 Application::configure()
     // ...
@@ -471,7 +471,7 @@ Application::configure()
 Third-party packages can ship their own translation files, either embedded in the binary with `laravel::embed!` or read from a directory, and register them under a namespace during boot:
 
 ```rust
-use laravel_rust_localization::{LangSource, Translator};
+use laravel_rust_translation::{LangSource, Translator};
 
 // Inside a package's ServiceProvider::boot:
 let translator = app.resolve::<Translator>().await?;
@@ -521,7 +521,7 @@ pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
-        let i18n = laravel_rust_localization::inertia::shared().await?;
+        let i18n = laravel_rust_translation::inertia::shared().await?;
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
@@ -588,7 +588,7 @@ For applications that need automated translation of dynamic user content or want
 
 ```toml
 [dependencies]
-laravel-rust-localization = { version = "0.1.0-beta.1", features = ["libretranslate"] }
+laravel-rust-translation = { version = "0.1.0-beta.1", features = ["libretranslate"] }
 ```
 
 The built-in `LibreTranslate` client uses `laravel::http::client` and `laravel::cache`, so it integrates directly with Laravel's HTTP faking, timeouts, tracing, and configured cache store.
@@ -612,7 +612,7 @@ Inject `Inject<dyn MachineTranslator>` (or `Inject<LibreTranslate>`) into any ha
 
 ```rust
 use laravel::prelude::*;
-use laravel_rust_localization::{MachineTranslator, locale};
+use laravel_rust_translation::{MachineTranslator, locale};
 
 pub async fn show(
     post: Post,
@@ -704,7 +704,7 @@ When using the `libretranslate` feature, fake outgoing LibreTranslate requests w
 ```rust
 use laravel::http::client;
 use laravel::testing::prelude::*;
-use laravel_rust_localization::MachineTranslator;
+use laravel_rust_translation::MachineTranslator;
 
 #[laravel::test]
 async fn translates_dynamic_text_with_faked_libretranslate(app: Application) {

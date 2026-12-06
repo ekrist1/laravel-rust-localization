@@ -4,7 +4,7 @@
 //!
 //! ```no_run
 //! use laravel::Application;
-//! use laravel_rust_localization::LocalizationServiceProvider;
+//! use laravel_rust_translation::LocalizationServiceProvider;
 //!
 //! Application::configure().with_providers(|providers| {
 //!     providers.add(LocalizationServiceProvider);
@@ -69,7 +69,7 @@ pub mod prelude {
 /// implements `AsRef<str>`.
 ///
 /// ```
-/// use laravel_rust_localization::t;
+/// use laravel_rust_translation::t;
 ///
 /// let plain = t!("messages.welcome");
 /// let greeting = t!("Welcome, :Name!", name => "dayle");
@@ -100,7 +100,7 @@ macro_rules! t {
 /// the `i64` range saturate.
 ///
 /// ```
-/// use laravel_rust_localization::tc;
+/// use laravel_rust_translation::tc;
 ///
 /// let msg = tc!("{0} None|{1} One apple|[2,*] :count apples", 5);
 /// assert_eq!(msg, "5 apples");

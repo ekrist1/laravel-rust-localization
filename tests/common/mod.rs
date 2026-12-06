@@ -1,6 +1,6 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::*;
-use laravel_rust_localization::LocalizationServiceProvider;
+use laravel_rust_translation::LocalizationServiceProvider;
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()

@@ -141,7 +141,7 @@ pub fn with_locale_sync<T>(target: &str, f: impl FnOnce() -> T) -> T {
 /// locale when it has no preference.
 ///
 /// ```no_run
-/// # use laravel_rust_localization::{HasLocalePreference, with_preferred_locale};
+/// # use laravel_rust_translation::{HasLocalePreference, with_preferred_locale};
 /// # struct User { locale: Option<String> }
 /// # impl HasLocalePreference for User {
 /// #     fn preferred_locale(&self) -> Option<&str> { self.locale.as_deref() }

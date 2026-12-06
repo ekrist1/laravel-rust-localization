@@ -1,4 +1,4 @@
-# Laravel Rust Localization
+# Laravel Rust Translation
 
 Laravel-style localization and optional [LibreTranslate](https://libretranslate.com/) support for [Laravel for Rust](https://laravel.com/rust).
 
@@ -7,13 +7,13 @@ Laravel-style localization and optional [LibreTranslate](https://libretranslate.
 ## Installation
 
 ```shell
-cargo add laravel-rust-localization@0.1.0-beta.1 --features minijinja,inertia
+cargo add laravel-rust-translation@0.1.0-beta.1 --features minijinja,inertia
 ```
 
 Register the service provider in `src/app.rs`:
 
 ```rust
-use laravel_rust_localization::LocalizationServiceProvider;
+use laravel_rust_translation::LocalizationServiceProvider;
 
 Application::configure().with_providers(|providers| {
     providers.add(LocalizationServiceProvider);
@@ -23,7 +23,7 @@ Application::configure().with_providers(|providers| {
 Then translate anywhere in your application:
 
 ```rust
-use laravel_rust_localization::prelude::*;
+use laravel_rust_translation::prelude::*;
 
 let greeting = t!("messages.welcome", name => "Taylor");
 let apples = tc!("messages.apples", basket.len());
@@ -44,7 +44,7 @@ let apples = tc!("messages.apples", basket.len());
 
 ## Documentation
 
-Read the full Laravel-style usage guide in [docs/localization.md](docs/localization.md), and the API reference on [docs.rs](https://docs.rs/laravel-rust-localization).
+Read the full Laravel-style usage guide in [docs/localization.md](docs/localization.md), and the API reference on [docs.rs](https://docs.rs/laravel-rust-translation).
 
 ## Minimum supported Rust version
 
@@ -63,4 +63,4 @@ cargo test --no-default-features
 
 ## License
 
-Laravel Rust Localization is open-source software licensed under the [MIT license](LICENSE).
+Laravel Rust Translation is open-source software licensed under the [MIT license](LICENSE).

@@ -1818,22 +1818,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "laravel-rust-localization"
-version = "0.1.0-beta.1"
-dependencies = [
- "async-trait",
- "laravel-rust",
- "percent-encoding",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "laravel-rust-macro-support"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1964,6 +1948,22 @@ dependencies = [
  "serde_json",
  "sha2",
  "shlex",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "laravel-rust-translation"
+version = "0.1.0-beta.1"
+dependencies = [
+ "async-trait",
+ "laravel-rust",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
  "tokio",
  "tracing",
 ]

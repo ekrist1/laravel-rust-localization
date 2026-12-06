@@ -13,7 +13,7 @@ use crate::translator::{Translator, TranslatorSlot};
 ///
 /// ```no_run
 /// use laravel::Application;
-/// use laravel_rust_localization::LocalizationServiceProvider;
+/// use laravel_rust_translation::LocalizationServiceProvider;
 ///
 /// Application::configure().with_providers(|providers| {
 ///     providers.add(LocalizationServiceProvider);

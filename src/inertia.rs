@@ -32,7 +32,7 @@ pub struct SharedLocalization {
 ///
 /// impl inertia::Middleware for HandleInertiaRequests {
 ///     async fn share(&self, _request: &Request) -> laravel::Result<Props> {
-///         let i18n = laravel_rust_localization::inertia::shared().await?;
+///         let i18n = laravel_rust_translation::inertia::shared().await?;
 ///
 ///         Ok(props! {
 ///             locale => i18n.locale,

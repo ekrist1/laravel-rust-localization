@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
-use laravel_rust_localization::prelude::*;
-use laravel_rust_localization::{
+use laravel_rust_translation::prelude::*;
+use laravel_rust_translation::{
     LangSource, LocalizationConfig, LocalizationServiceProvider, SetLocale,
 };
 
@@ -123,7 +123,7 @@ fn configure_routes() -> ApplicationBuilder {
             route.get(
                 "/inertia-payload",
                 async || -> laravel::Result<Json<serde_json::Value>> {
-                    let shared = laravel_rust_localization::inertia::shared().await?;
+                    let shared = laravel_rust_translation::inertia::shared().await?;
                     Ok(Json(serde_json::to_value(shared)?))
                 },
             );
