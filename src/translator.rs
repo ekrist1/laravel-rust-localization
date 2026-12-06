@@ -137,10 +137,13 @@ impl Translator {
     /// `key` itself.
     #[must_use]
     pub fn get_for(&self, key: &str, replace: &[(&str, &str)], locale: &str) -> String {
-        let line = self.lookup_with_fallback(key, locale).unwrap_or_else(|| {
-            self.notify_missing(key, locale);
-            key.to_owned()
-        });
+        let line = match self.lookup_with_fallback(key, locale) {
+            Some((line, _)) => line,
+            None => {
+                self.notify_missing(key, locale);
+                key.to_owned()
+            }
+        };
 
         apply_replacements(&line, replace)
     }
@@ -178,6 +181,9 @@ impl Translator {
     }
 
     /// Translates and pluralizes `key` for an explicit `locale` based on `count`.
+    ///
+    /// When the line comes from the fallback locale, it is pluralized with the fallback
+    /// locale's rules (as Laravel PHP does), because its forms were written for that language.
     #[must_use]
     pub fn choice_for(
         &self,
@@ -186,12 +192,13 @@ impl Translator {
         replace: &[(&str, &str)],
         locale: &str,
     ) -> String {
-        let raw = self.lookup_with_fallback(key, locale).unwrap_or_else(|| {
-            self.notify_missing(key, locale);
-            key.to_owned()
-        });
-
-        pluralize(&raw, count, replace, locale)
+        match self.lookup_with_fallback(key, locale) {
+            Some((raw, found_in)) => pluralize(&raw, count, replace, found_in),
+            None => {
+                self.notify_missing(key, locale);
+                pluralize(key, count, replace, locale)
+            }
+        }
     }
 
     /// Exports all translations for `locale` (merged on top of `fallback_locale`) for use on
@@ -209,13 +216,18 @@ impl Translator {
         locale::active_locale_or(&self.inner.default_locale)
     }
 
-    fn lookup_with_fallback(&self, key: &str, locale: &str) -> Option<String> {
+    /// Looks `key` up in `locale`, then in the fallback locale. Returns the line and the locale
+    /// it was found in.
+    fn lookup_with_fallback<'a>(&'a self, key: &str, locale: &'a str) -> Option<(String, &'a str)> {
         if let Some(found) = self.lookup_in_locale(key, locale) {
-            return Some(found);
+            return Some((found, locale));
         }
 
-        if !locale.eq_ignore_ascii_case(&self.inner.fallback_locale) {
-            return self.lookup_in_locale(key, &self.inner.fallback_locale);
+        let fallback = self.inner.fallback_locale.as_str();
+        if !locale.eq_ignore_ascii_case(fallback) {
+            return self
+                .lookup_in_locale(key, fallback)
+                .map(|found| (found, fallback));
         }
 
         None

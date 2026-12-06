@@ -162,19 +162,41 @@ pub async fn translate_locale(
     }
 
     let mut totals = machine_translate::Outcome::default();
+    let mut failure = None;
     for (source_path, target_path) in files {
-        let outcome = job.translate_file(&source_path, &target_path).await;
+        let result = job.translate_file(&source_path, &target_path).await;
         translator.loader().clear_cache();
 
-        let outcome = outcome?;
+        // Report what the file got, even when a batch failed part-way through it.
+        let (outcome, error) = result?;
         for key in &outcome.skipped {
             console.warn(format!(
                 "Skipped `{key}` in `{}`: the translation changed its placeholders.",
                 target_path.display()
             ));
         }
+        for key in &outcome.conflicts {
+            console.warn(format!(
+                "Kept `{key}` in `{}`: it is a string there but a group in the source; pass --force to replace it.",
+                target_path.display()
+            ));
+        }
         totals.translated += outcome.translated;
         totals.skipped.extend(outcome.skipped);
+        totals.conflicts.extend(outcome.conflicts);
+
+        if let Some(error) = error {
+            failure = Some(error);
+            break;
+        }
+    }
+
+    if let Some(error) = failure {
+        console.warn(format!(
+            "Saved {} translated string(s) before the error; run the command again to continue.",
+            totals.translated
+        ));
+        return Err(error);
     }
 
     console.success(format!(
@@ -223,10 +245,15 @@ mod machine_translate {
         pub force: bool,
     }
 
-    #[derive(Default)]
+    #[derive(Debug, Default)]
     pub(super) struct Outcome {
+        /// Lines written.
         pub translated: usize,
+        /// Keys whose translation changed its placeholders (not written).
         pub skipped: Vec<String>,
+        /// Keys that are a group in the source but a string in the target (kept without
+        /// `--force`).
+        pub conflicts: Vec<String>,
     }
 
     /// One translation line, split into the pieces that are kept verbatim and the masked texts
@@ -245,12 +272,14 @@ mod machine_translate {
         /// Translates the missing strings of one JSON file into `target_path`.
         ///
         /// Progress is written to `target_path` even when a batch fails, so a retry continues
-        /// where the failed run stopped.
+        /// where the failed run stopped. A failed batch is returned next to the outcome so the
+        /// caller can still report what was written and skipped; the outer `Err` is for files
+        /// that can't be read, parsed, or written.
         pub(super) async fn translate_file(
             &self,
             source_path: &Path,
             target_path: &Path,
-        ) -> laravel::Result<Outcome> {
+        ) -> laravel::Result<(Outcome, Option<laravel::Error>)> {
             let source_map: Map<String, Value> =
                 serde_json::from_str(&fs::read_to_string(source_path)?)?;
 
@@ -261,15 +290,16 @@ mod machine_translate {
             };
 
             let mut lines = Vec::new();
+            let mut outcome = Outcome::default();
             collect_lines(
                 &source_map,
                 &mut target_map,
                 &mut Vec::new(),
                 self.force,
                 &mut lines,
+                &mut outcome.conflicts,
             );
 
-            let mut outcome = Outcome::default();
             let result = self
                 .translate_lines(&lines, &mut target_map, &mut outcome)
                 .await;
@@ -280,7 +310,7 @@ mod machine_translate {
             let pretty = serde_json::to_string_pretty(&Value::Object(target_map))?;
             fs::write(target_path, format!("{pretty}\n"))?;
 
-            result.map(|()| outcome)
+            Ok((outcome, result.err()))
         }
 
         async fn translate_lines(
@@ -297,11 +327,18 @@ mod machine_translate {
                     .map(|(_, body, _)| body.clone())
                     .collect();
 
-                let mut translated = self
+                let translated = self
                     .machine
                     .translate_many(&texts, Some(&self.source), &self.target)
-                    .await?
-                    .into_iter();
+                    .await?;
+                if translated.len() != texts.len() {
+                    return Err(laravel::Error::msg(format!(
+                        "the machine translator returned {} translations for {} texts",
+                        translated.len(),
+                        texts.len()
+                    )));
+                }
+                let mut translated = translated.into_iter();
 
                 for line in chunk {
                     // Selectors stay outside the masked bodies, so a `{0}` selector is never
@@ -337,13 +374,15 @@ mod machine_translate {
     }
 
     /// Walks `source`, copying non-string values into `target` and collecting the strings that
-    /// need translating.
+    /// need translating. Without `force`, a target value that is a string where the source has
+    /// a group is kept, and its key is added to `conflicts`.
     fn collect_lines(
         source: &Map<String, Value>,
         target: &mut Map<String, Value>,
         path: &mut Vec<String>,
         force: bool,
         out: &mut Vec<PreparedLine>,
+        conflicts: &mut Vec<String>,
     ) {
         for (key, value) in source {
             path.push(key.clone());
@@ -354,14 +393,22 @@ mod machine_translate {
                     }
                 }
                 Value::Object(nested) => {
-                    let entry = target
-                        .entry(key.clone())
-                        .or_insert_with(|| Value::Object(Map::new()));
-                    if !entry.is_object() {
-                        *entry = Value::Object(Map::new());
-                    }
-                    if let Some(nested_target) = entry.as_object_mut() {
-                        collect_lines(nested, nested_target, path, force, out);
+                    if !force
+                        && target
+                            .get(key)
+                            .is_some_and(|existing| !existing.is_object())
+                    {
+                        conflicts.push(path.join("."));
+                    } else {
+                        let entry = target
+                            .entry(key.clone())
+                            .or_insert_with(|| Value::Object(Map::new()));
+                        if !entry.is_object() {
+                            *entry = Value::Object(Map::new());
+                        }
+                        if let Some(nested_target) = entry.as_object_mut() {
+                            collect_lines(nested, nested_target, path, force, out, conflicts);
+                        }
                     }
                 }
                 other => {
@@ -412,30 +459,57 @@ mod machine_translate {
         }
     }
 
-    /// Replaces `:placeholder` names with `{n}` tokens, which machine translation leaves alone.
+    /// Replaces the parts machine translation must not touch with `{n}` tokens, recording the
+    /// original text in `placeholders`:
+    /// - `:placeholder` names that start at a word boundary (so `Note:Important` stays text),
+    /// - literal `{digits}` text, so it can't be mistaken for a token when unmasking.
     fn mask(text: &str, placeholders: &mut Vec<String>) -> String {
         let mut output = String::with_capacity(text.len());
         let mut rest = text;
 
-        while let Some(colon) = rest.find(':') {
-            output.push_str(&rest[..colon]);
-            let after = &rest[colon + 1..];
-            let name_len = placeholder_len(after);
+        while let Some(pos) = rest.find([':', '{']) {
+            output.push_str(&rest[..pos]);
+            let marker = char::from(rest.as_bytes()[pos]);
+            let after = &rest[pos + 1..];
 
-            if name_len == 0 {
-                output.push(':');
+            let protected_len = if marker == ':' {
+                let at_boundary = !output
+                    .chars()
+                    .next_back()
+                    .is_some_and(char::is_alphanumeric);
+                if at_boundary {
+                    placeholder_len(after)
+                } else {
+                    0
+                }
+            } else {
+                literal_token_len(after)
+            };
+
+            if protected_len == 0 {
+                output.push(marker);
                 rest = after;
             } else {
                 output.push('{');
                 output.push_str(&placeholders.len().to_string());
                 output.push('}');
-                placeholders.push(format!(":{}", &after[..name_len]));
-                rest = &after[name_len..];
+                placeholders.push(rest[pos..=pos + protected_len].to_owned());
+                rest = &after[protected_len..];
             }
         }
 
         output.push_str(rest);
         output
+    }
+
+    /// Length of `digits}` at the start of `text` (the rest of a literal `{n}`), or `0`.
+    fn literal_token_len(text: &str) -> usize {
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0 && text[digits..].starts_with('}') {
+            digits + 1
+        } else {
+            0
+        }
     }
 
     /// Length of a placeholder name at the start of `text` (a letter or `_`, then word
@@ -546,6 +620,176 @@ mod machine_translate {
                 ]
             );
             assert_eq!(line.placeholders, [":count"]);
+        }
+
+        #[test]
+        fn masks_only_word_boundary_placeholders_and_protects_literal_tokens() {
+            let mut placeholders = Vec::new();
+            let masked = mask(
+                "Note:Important, step {1} of :total (:count)",
+                &mut placeholders,
+            );
+            assert_eq!(masked, "Note:Important, step {0} of {1} ({2})");
+            assert_eq!(placeholders, ["{1}", ":total", ":count"]);
+
+            let mut seen = vec![false; 3];
+            assert_eq!(
+                unmask(
+                    "Nota:Importante, paso {0} de {1} ({2})",
+                    &placeholders,
+                    &mut seen
+                )
+                .as_deref(),
+                Some("Nota:Importante, paso {1} de :total (:count)")
+            );
+            assert!(seen.iter().all(|found| *found));
+        }
+
+        /// Translates by prefixing `ES:`; fails or drops a result on the scripted call.
+        struct ScriptedTranslator {
+            calls: std::sync::atomic::AtomicUsize,
+            fail_on_call: Option<usize>,
+            short_on_call: Option<usize>,
+        }
+
+        impl ScriptedTranslator {
+            fn new() -> Self {
+                Self {
+                    calls: std::sync::atomic::AtomicUsize::new(0),
+                    fail_on_call: None,
+                    short_on_call: None,
+                }
+            }
+        }
+
+        #[async_trait::async_trait]
+        impl MachineTranslator for ScriptedTranslator {
+            async fn translate(
+                &self,
+                text: &str,
+                _source: Option<&str>,
+                _target: &str,
+            ) -> laravel::Result<String> {
+                Ok(format!("ES:{text}"))
+            }
+
+            async fn translate_many(
+                &self,
+                texts: &[String],
+                _source: Option<&str>,
+                _target: &str,
+            ) -> laravel::Result<Vec<String>> {
+                let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if self.fail_on_call == Some(call) {
+                    return Err(laravel::Error::msg("translation server unavailable"));
+                }
+                let mut out: Vec<String> = texts.iter().map(|t| format!("ES:{t}")).collect();
+                if self.short_on_call == Some(call) {
+                    out.pop();
+                }
+                Ok(out)
+            }
+
+            async fn detect(&self, _text: &str) -> laravel::Result<Vec<crate::DetectedLanguage>> {
+                Ok(Vec::new())
+            }
+
+            async fn languages(&self) -> laravel::Result<Vec<crate::LanguageInfo>> {
+                Ok(Vec::new())
+            }
+        }
+
+        fn job(machine: &ScriptedTranslator, force: bool) -> Job<'_> {
+            Job {
+                machine,
+                source: "en".into(),
+                target: "es".into(),
+                force,
+            }
+        }
+
+        fn files(
+            source: &str,
+            target: Option<&str>,
+        ) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+            let dir = tempfile::tempdir().unwrap();
+            let source_path = dir.path().join("en.json");
+            let target_path = dir.path().join("es.json");
+            fs::write(&source_path, source).unwrap();
+            if let Some(target) = target {
+                fs::write(&target_path, target).unwrap();
+            }
+            (dir, source_path, target_path)
+        }
+
+        fn read(path: &Path) -> Value {
+            serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+        }
+
+        #[tokio::test]
+        async fn keeps_a_translated_string_where_the_source_has_a_group_unless_forced() {
+            let machine = ScriptedTranslator::new();
+            let source = r#"{"auth": {"failed": "Failed"}, "title": "Title"}"#;
+            let (_dir, source_path, target_path) =
+                files(source, Some(r#"{"auth": "Autenticación"}"#));
+
+            let (outcome, error) = job(&machine, false)
+                .translate_file(&source_path, &target_path)
+                .await
+                .unwrap();
+            assert!(error.is_none());
+            assert_eq!(outcome.conflicts, ["auth"]);
+            assert_eq!(outcome.translated, 1);
+            let written = read(&target_path);
+            assert_eq!(written["auth"], "Autenticación");
+            assert_eq!(written["title"], "ES:Title");
+
+            let (outcome, _) = job(&machine, true)
+                .translate_file(&source_path, &target_path)
+                .await
+                .unwrap();
+            assert!(outcome.conflicts.is_empty());
+            assert_eq!(read(&target_path)["auth"]["failed"], "ES:Failed");
+        }
+
+        #[tokio::test]
+        async fn rejects_a_batch_with_missing_translations() {
+            let machine = ScriptedTranslator {
+                short_on_call: Some(0),
+                ..ScriptedTranslator::new()
+            };
+            let (_dir, source_path, target_path) = files(r#"{"a": "One", "b": "Two"}"#, None);
+
+            let (outcome, error) = job(&machine, false)
+                .translate_file(&source_path, &target_path)
+                .await
+                .unwrap();
+            let error = error.expect("a short batch must fail").to_string();
+            assert!(error.contains("1 translations for 2 texts"), "{error}");
+            assert_eq!(outcome.translated, 0);
+            assert!(read(&target_path).as_object().unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn reports_progress_and_skips_when_a_later_batch_fails() {
+            let machine = ScriptedTranslator {
+                fail_on_call: Some(1),
+                ..ScriptedTranslator::new()
+            };
+            let mut source = serde_json::Map::new();
+            for i in 0..(BATCH_SIZE + 5) {
+                source.insert(format!("key{i:03}"), Value::String(format!("Text {i}")));
+            }
+            let (_dir, source_path, target_path) =
+                files(&serde_json::to_string(&source).unwrap(), None);
+
+            let (outcome, error) = job(&machine, false)
+                .translate_file(&source_path, &target_path)
+                .await
+                .unwrap();
+            assert!(error.is_some());
+            assert_eq!(outcome.translated, BATCH_SIZE);
+            assert_eq!(read(&target_path).as_object().unwrap().len(), BATCH_SIZE);
         }
     }
 }

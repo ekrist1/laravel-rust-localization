@@ -28,7 +28,7 @@ pub async fn show(post: Post, mt: Inject<dyn MachineTranslator>) -> laravel::Res
 - `translate_many(&[String], source, target)`: one batch request. Prefer it in loops.
 - `detect(text)`: returns `Vec<DetectedLanguage { language, confidence }>`.
 - `languages()`: returns `Vec<LanguageInfo { code, name, targets }>`.
-- Locale tags are sent with a dash, so `pt_BR` becomes `pt-BR` (LibreTranslate's style).
+- Locale tags are mapped to the server's codes, so passing `&locale()` straight through is safe: `pt_BR` → `pt-BR`, and an unsupported region falls back to its language (`es_MX` → `es`). The server's `/languages` list is fetched once, the first time a regional tag is used; in tests that use regional locales, fake `*/languages` too, or the tag is sent as-is with a dash (`es-MX`).
 - Calls go through `laravel::http::client`, so timeouts, tracing and `client::fake()` all apply.
 - Machine translation of user content is a privacy decision: the text leaves the app for the translation server. Mention this when proposing it.
 
@@ -43,9 +43,11 @@ What it guarantees, so you can rely on it rather than re-implementing it:
 - Existing target strings are kept unless you pass `--force`. Non-string values are copied.
 - `:placeholders` are masked as `{0}`, `{1}`, … before sending, and restored afterwards.
 - Plural lines are split on `|`, and the `{n}` / `[a,b]` selectors are kept verbatim; only the text of each segment is translated.
+- A target string where the source has a group (`"auth": "…"` vs `"auth": { … }`) is kept and reported (`Kept `auth` …`) unless you pass `--force`.
+- `:placeholders` must start a word: `Note:Important` is translated as text. Literal `{0}` text in a source string is protected too.
 - If the engine drops, duplicates or invents a placeholder token, that key is **skipped**, and a warning (`Skipped `key` …`) goes to stderr. Those keys need a human translation. Look for them, then run `lang:missing` afterwards.
 - Locale tags are mapped to the server's codes using `/languages` (`es_MX` → `es`, `pt_BR` → `pt-BR`). Files are still written under the app's tag (`lang/es_MX/...`).
-- Requests go in batches of 50. Progress is written after each file even when a request fails, so re-running continues where it stopped.
+- Requests go in batches of 50. A batch that returns the wrong number of translations is an error, not blank strings. When a request fails, what was translated so far is saved and the skipped keys are still reported, so re-running continues where it stopped.
 - Locale arguments must be plain tags (letters, digits, `-`, `_`). Anything path-like is rejected.
 
 Machine output is a first draft. Recommend a human review, especially for plural forms in languages that have more than two.

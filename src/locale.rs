@@ -161,6 +161,48 @@ where
     }
 }
 
+/// Returns the locales requests may select: `APP_SUPPORTED_LOCALES`, or, when that is empty,
+/// the locales that have files in the `lang/` directory (see
+/// [`TranslationLoader::available_locales`](crate::TranslationLoader::available_locales)).
+///
+/// This is the allow-list [`SetLocale`](crate::SetLocale) negotiates against. Returns an empty
+/// list outside the application.
+#[must_use]
+pub fn supported_locales() -> Vec<String> {
+    if Context::current().is_none() {
+        return Vec::new();
+    }
+
+    let config = laravel::config();
+    if let Some(localization) = config.get::<LocalizationConfig>()
+        && !localization.supported_locales.is_empty()
+    {
+        return localization.supported_locales.clone();
+    }
+
+    crate::current_translator()
+        .map(|translator| translator.loader().available_locales().to_vec())
+        .unwrap_or_default()
+}
+
+/// Matches `candidate` against [`supported_locales`] with the same rules as
+/// [`SetLocale`](crate::SetLocale): case-insensitive, `-` and `_` treated alike, and a region
+/// falling back to its language (`es-MX` -> `es`). Returns the supported spelling, or `None`.
+///
+/// Use it to validate a locale a user picks before storing it:
+///
+/// ```no_run
+/// # use laravel_rust_translation::supported_locale;
+/// # fn example(input: &str) -> Option<String> {
+/// let locale = supported_locale(input)?; // "pt-br" -> Some("pt_BR")
+/// # Some(locale)
+/// # }
+/// ```
+#[must_use]
+pub fn supported_locale(candidate: &str) -> Option<String> {
+    match_supported_locale(candidate, &supported_locales())
+}
+
 /// The locale of the innermost [`with_locale`] scope, if any.
 fn scoped_locale() -> Option<String> {
     LOCALE_OVERRIDE

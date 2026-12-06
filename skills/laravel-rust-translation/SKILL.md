@@ -17,7 +17,7 @@ Laravel-style localization for [Laravel for Rust](https://laravel.com/rust). Thi
 
 ```toml
 # Cargo.toml: pick features to match the app
-laravel-rust-translation = { version = "0.1.0-beta.1", features = ["minijinja", "inertia"] }
+laravel-rust-translation = { version = "0.1.0-beta.2", features = ["minijinja", "inertia"] }
 ```
 
 | Feature | Adds |
@@ -158,7 +158,7 @@ Matching ignores case and treats `-` and `_` alike.
 
 Practical consequences:
 - **API routes:** `SetLocale` is not added to the `api` group unless you set `LOCALIZATION_API_MIDDLEWARE=true`. Without it, API handlers translate in `APP_LOCALE`.
-- **Language switcher:** store the choice in the session, e.g. `session.put(&config.session_key, &locale)` in a handler that receives `config: Section<LocalizationConfig>`. Validate the value against `config.supported_locales` first. `SetLocale` re-checks it on every request anyway.
+- **Language switcher:** store the choice in the session, e.g. `session.put(&config.session_key, &locale)` in a handler that receives `config: Section<LocalizationConfig>`. Validate the value with `supported_locale(&input)` first: it returns the supported spelling, or `None` (respond 422). Don't compare against `config.supported_locales` directly; it's empty by default, and `SetLocale` then allows the locales found in `lang/`. `supported_locales()` lists them for a language menu. `SetLocale` re-checks the stored value on every request anyway.
 - **Cookies:** cookies on `web` routes are encrypted. A `locale` cookie set by frontend JavaScript is unreadable and silently ignored. Set the cookie from the server, or use the session.
 - **`Content-Language` header:** the response gets this header, reflecting the locale when the handler finishes (so it includes a `set_locale` in the handler). To drop it: `.with_middleware(|m, _| { m.replace(SetLocale::new().without_content_language_header()); })`. To disable the middleware completely, set `LOCALIZATION_MIDDLEWARE=false`, or `m.remove::<SetLocale>()`.
 

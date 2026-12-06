@@ -48,7 +48,8 @@ pub use crate::libretranslate::{
 pub use crate::loader::{LangSource, LoaderError, TranslationLoader};
 pub use crate::locale::{
     HasLocalePreference, clear_locale, fallback_locale, is_locale, locale,
-    negotiate_accept_language, set_locale, with_locale, with_locale_sync, with_preferred_locale,
+    negotiate_accept_language, set_locale, supported_locale, supported_locales, with_locale,
+    with_locale_sync, with_preferred_locale,
 };
 pub use crate::middleware::SetLocale;
 pub use crate::provider::LocalizationServiceProvider;
@@ -59,8 +60,8 @@ pub use crate::translator::{
 /// Commonly used localization items in one import.
 pub mod prelude {
     pub use crate::{
-        __, HasLocalePreference, Translator, choice, has, is_locale, locale, set_locale, t, tc,
-        trans, with_locale, with_preferred_locale,
+        __, HasLocalePreference, Translator, choice, has, is_locale, locale, set_locale,
+        supported_locale, supported_locales, t, tc, trans, with_locale, with_preferred_locale,
     };
 }
 

@@ -58,6 +58,11 @@ fn configure_routes() -> ApplicationBuilder {
                 translator.get("billing::messages.paid", &[("amount", "$42")])
             });
 
+            route.get("/invalid-locale", async || {
+                set_locale("es\n");
+                "ok"
+            });
+
             route.get("/switch", async || {
                 set_locale("es");
                 t!("messages.welcome", name => "Taylor")
@@ -280,6 +285,74 @@ async fn empty_allow_list_accepts_only_locales_that_have_files(app: Application)
         .await
         .assert_ok()
         .assert_see("es:true");
+}
+
+#[laravel::test(app = create_with_empty_allow_list)]
+async fn supported_locale_uses_the_same_allow_list_as_the_middleware(app: Application) {
+    app.scope(async || {
+        let available = supported_locales();
+        assert!(available.contains(&"en".to_owned()), "{available:?}");
+        assert!(available.contains(&"es".to_owned()), "{available:?}");
+        assert_eq!(supported_locale("ES").as_deref(), Some("es"));
+        assert_eq!(supported_locale("es-MX").as_deref(), Some("es"));
+        assert_eq!(supported_locale("zz"), None);
+    })
+    .await;
+}
+
+#[laravel::test(app = create)]
+async fn supported_locale_prefers_the_configured_allow_list(app: Application) {
+    app.scope(async || {
+        assert_eq!(supported_locales(), ["en", "es"]);
+        assert_eq!(supported_locale("en_GB").as_deref(), Some("en"));
+    })
+    .await;
+}
+
+#[laravel::test(app = create)]
+async fn invalid_locale_tags_do_not_break_the_response(app: Application) {
+    app.get("/invalid-locale")
+        .await
+        .assert_ok()
+        .assert_header_missing("content-language")
+        .assert_see("ok");
+}
+
+#[laravel::test]
+async fn fallback_lines_are_pluralized_with_the_fallback_locale_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let lang_dir = dir.path().join("lang");
+    write(
+        &lang_dir.join("en/cart.json"),
+        r#"{"items": "One item|:count items"}"#,
+    );
+    write(
+        &lang_dir.join("pl/cart.json"),
+        r#"{"files": "Jeden plik|:count pliki|:count plików"}"#,
+    );
+
+    let app = common::configure()
+        .with_config({
+            let lang_dir = lang_dir.clone();
+            move |config, _| {
+                config.section_mut::<LocalizationConfig>().path = lang_dir.clone();
+            }
+        })
+        .create();
+
+    let translator = app.resolve::<Translator>().await;
+    // Only in `en`: English rules pick the second form, not Polish index 2 (missing).
+    assert_eq!(translator.choice_for("cart.items", 5, &[], "pl"), "5 items");
+    assert_eq!(
+        translator.choice_for("cart.items", 1, &[], "pl"),
+        "One item"
+    );
+    // Found in `pl`: Polish rules.
+    assert_eq!(
+        translator.choice_for("cart.files", 5, &[], "pl"),
+        "5 plików"
+    );
+    assert_eq!(translator.choice_for("cart.files", 3, &[], "pl"), "3 pliki");
 }
 
 #[laravel::test(app = create)]

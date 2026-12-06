@@ -1,4 +1,5 @@
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use laravel::cache;
@@ -88,14 +89,17 @@ pub struct LanguageInfo {
 /// Uses `laravel::http::client` under the hood so requests participate in Laravel's HTTP faking,
 /// timeouts, and tracing automatically.
 ///
-/// Application locale tags are sent with `-` as the separator (`pt_BR` becomes `pt-BR`), which is
-/// the format LibreTranslate uses for regional codes such as `pt-BR` and `zh-Hans`.
+/// Application locale tags are mapped to the server's language codes: `pt_BR` is sent as `pt-BR`
+/// when the server supports it, and a region the server doesn't list falls back to its language
+/// (`es_MX` -> `es`). The server's language list is fetched once, the first time a regional tag
+/// needs mapping, and shared by clones of the client.
 #[derive(Clone)]
 pub struct LibreTranslate {
     url: String,
     api_key: Option<String>,
     timeout: ExactDuration,
     cache_ttl: ExactDuration,
+    languages: Arc<tokio::sync::OnceCell<Vec<LanguageInfo>>>,
 }
 
 impl std::fmt::Debug for LibreTranslate {
@@ -123,6 +127,7 @@ impl LibreTranslate {
             api_key: config.api_key.clone().filter(|key| !key.is_empty()),
             timeout: config.timeout,
             cache_ttl: config.cache_ttl,
+            languages: Arc::default(),
         }
     }
 
@@ -134,6 +139,7 @@ impl LibreTranslate {
             api_key: None,
             timeout: 10.seconds().into(),
             cache_ttl: 24.hours().into(),
+            languages: Arc::default(),
         }
     }
 
@@ -156,6 +162,40 @@ impl LibreTranslate {
     pub const fn with_cache_ttl(mut self, ttl: ExactDuration) -> Self {
         self.cache_ttl = ttl;
         self
+    }
+
+    /// Maps `source` (or `auto`) and `target` to the server's language codes.
+    ///
+    /// Plain language tags (`es`) are used as they are. Regional tags (`es_MX`) are matched
+    /// against the server's language list, fetched once; if that list can't be fetched, they're
+    /// sent with a dash (`es-MX`) and the fetch is retried on the next call.
+    async fn language_pair(&self, source: Option<&str>, target: &str) -> (String, String) {
+        let is_regional = |tag: &str| tag.contains(['_', '-']);
+        let needs_list = source.is_some_and(is_regional) || is_regional(target);
+
+        let languages: &[LanguageInfo] = if needs_list {
+            match self
+                .languages
+                .get_or_try_init(|| async { self.languages().await })
+                .await
+            {
+                Ok(languages) => languages,
+                Err(error) => {
+                    tracing::debug!(%error, "Could not list LibreTranslate languages");
+                    &[]
+                }
+            }
+        } else {
+            &[]
+        };
+
+        (
+            source.map_or_else(
+                || "auto".to_owned(),
+                |tag| resolve_language_code(tag, languages),
+            ),
+            resolve_language_code(target, languages),
+        )
     }
 
     fn http(&self) -> PendingRequest {
@@ -197,8 +237,7 @@ impl MachineTranslator for LibreTranslate {
         source: Option<&str>,
         target: &str,
     ) -> laravel::Result<String> {
-        let source = source.map_or_else(|| "auto".to_owned(), service_code);
-        let target = service_code(target);
+        let (source, target) = self.language_pair(source, target).await;
         if source.eq_ignore_ascii_case(&target) {
             return Ok(text.to_owned());
         }
@@ -225,9 +264,11 @@ impl MachineTranslator for LibreTranslate {
         source: Option<&str>,
         target: &str,
     ) -> laravel::Result<Vec<String>> {
-        let source = source.map_or_else(|| "auto".to_owned(), service_code);
-        let target = service_code(target);
-        if texts.is_empty() || source.eq_ignore_ascii_case(&target) {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (source, target) = self.language_pair(source, target).await;
+        if source.eq_ignore_ascii_case(&target) {
             return Ok(texts.to_vec());
         }
 
@@ -305,7 +346,8 @@ fn service_code(tag: &str) -> String {
 
 /// Picks the provider language code that best matches the application locale `tag`: an exact
 /// (case-insensitive, separator-insensitive) match first, then the primary subtag (`es_MX` ->
-/// `es`). Falls back to `tag` itself when `languages` is empty or nothing matches.
+/// `es`). Falls back to the tag with a dash separator (`fr_CA` -> `fr-CA`) when `languages` is
+/// empty or nothing matches.
 pub(crate) fn resolve_language_code(tag: &str, languages: &[LanguageInfo]) -> String {
     let normalized = service_code(tag).to_ascii_lowercase();
     let primary = normalized.split('-').next().unwrap_or_default();
@@ -318,7 +360,7 @@ pub(crate) fn resolve_language_code(tag: &str, languages: &[LanguageInfo]) -> St
                 .iter()
                 .find(|lang| service_code(&lang.code).eq_ignore_ascii_case(primary))
         })
-        .map_or_else(|| tag.to_owned(), |lang| lang.code.clone())
+        .map_or_else(|| service_code(tag), |lang| lang.code.clone())
 }
 
 /// A stable cache key: SHA-256 doesn't change across Rust releases (unlike `DefaultHasher`), so
@@ -367,7 +409,7 @@ mod tests {
         assert_eq!(resolve_language_code("es_MX", &languages), "es");
         assert_eq!(resolve_language_code("zh_hans", &languages), "zh-Hans");
         assert_eq!(resolve_language_code("de", &languages), "de");
-        assert_eq!(resolve_language_code("fr_CA", &[]), "fr_CA");
+        assert_eq!(resolve_language_code("fr_CA", &[]), "fr-CA");
         assert_eq!(service_code("pt_BR"), "pt-BR");
     }
 }

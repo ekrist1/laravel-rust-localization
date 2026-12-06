@@ -2,8 +2,10 @@ use laravel::http::{Middleware, Next, Request, Response};
 use percent_encoding::percent_decode_str;
 
 use crate::config::LocalizationConfig;
-use crate::locale::{locale, match_supported_locale, negotiate_accept_language, set_locale};
-use crate::translator::Translator;
+use crate::locale::{
+    is_valid_locale_tag, locale, match_supported_locale, negotiate_accept_language, set_locale,
+    supported_locales,
+};
 
 /// Resolves the active locale for each incoming HTTP request.
 ///
@@ -51,15 +53,10 @@ impl SetLocale {
 
 impl Middleware for SetLocale {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        let app_config = laravel::config();
-        let config = app_config.section::<LocalizationConfig>();
-
-        let resolved = if config.supported_locales.is_empty() {
-            let translator = laravel::resolve::<Translator>().await?;
-            let available = translator.loader().available_locales();
-            resolve_request_locale(&request, config, &available)
-        } else {
-            resolve_request_locale(&request, config, &config.supported_locales)
+        let resolved = {
+            let app_config = laravel::config();
+            let config = app_config.section::<LocalizationConfig>();
+            resolve_request_locale(&request, config, &supported_locales())
         };
 
         // Also shares `app_locale` with views rendered for this request.
@@ -67,10 +64,16 @@ impl Middleware for SetLocale {
 
         let response = next.run(request).await;
 
-        if self.set_content_language_header {
-            let active = locale().replace('_', "-");
-            Ok(response.with_header("content-language", active))
+        // A locale set by the handler isn't validated (it may come from a database), and an
+        // invalid header value would turn the whole response into a 500, so only valid tags
+        // are sent.
+        let active = locale();
+        if self.set_content_language_header && is_valid_locale_tag(&active) {
+            Ok(response.with_header("content-language", active.replace('_', "-")))
         } else {
+            if self.set_content_language_header {
+                tracing::warn!(locale = %active.escape_debug(), "Not sending Content-Language for an invalid locale tag");
+            }
             Ok(response)
         }
     }

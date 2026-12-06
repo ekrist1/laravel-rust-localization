@@ -109,7 +109,54 @@ async fn libretranslate_translates_detects_and_lists_languages(app: Application)
 }
 
 #[laravel::test(app = create)]
-async fn libretranslate_sends_regional_locales_with_a_dash(app: Application) {
+async fn libretranslate_maps_regional_locales_to_supported_languages(app: Application) {
+    let http = client::fake()
+        .with("translate.test/translate", |request: &client::Request| {
+            if body(request)["q"].is_array() {
+                translate_batch(request, &[])
+            } else {
+                json!({ "translatedText": "Hola" })
+            }
+        })
+        .with(
+            "translate.test/languages",
+            json!([
+                { "code": "en", "name": "English", "targets": [] },
+                { "code": "es", "name": "Spanish", "targets": [] },
+                { "code": "pt-BR", "name": "Portuguese (Brazil)", "targets": [] },
+            ]),
+        );
+
+    let translator = app.resolve::<dyn MachineTranslator>().await;
+    translator
+        .translate("Hello", Some("en_US"), "es_MX")
+        .await
+        .unwrap();
+    translator
+        .translate_many(&["Hello".into()], None, "pt_BR")
+        .await
+        .unwrap();
+    translator
+        .translate("Hello", Some("en"), "es")
+        .await
+        .unwrap();
+
+    http.assert_sent(|request| {
+        let body = body(request);
+        body["source"] == "en" && body["target"] == "es" && body["q"] == "Hello"
+    });
+    http.assert_sent(|request| {
+        let body = body(request);
+        body["source"] == "auto" && body["target"] == "pt-BR"
+    });
+    // The language list is fetched once and reused.
+    http.assert_sent_count(4);
+}
+
+#[laravel::test(app = create)]
+async fn libretranslate_sends_regional_locales_with_a_dash_without_a_language_list(
+    app: Application,
+) {
     let http = client::fake().with(
         "translate.test/translate",
         json!({ "translatedText": "Olá" }),

@@ -45,13 +45,13 @@ Because a Laravel for Rust server handles many requests concurrently in one proc
 Add `laravel-rust-translation` to your application, enabling the optional Cargo features that match the parts of Laravel your application uses:
 
 ```shell
-cargo add laravel-rust-translation@0.1.0-beta.1 --features minijinja,inertia
+cargo add laravel-rust-translation@0.1.0-beta.2 --features minijinja,inertia
 ```
 
 ```toml
 # Cargo.toml
 [dependencies]
-laravel-rust-translation = { version = "0.1.0-beta.1", features = ["minijinja", "inertia"] }
+laravel-rust-translation = { version = "0.1.0-beta.2", features = ["minijinja", "inertia"] }
 ```
 
 | Feature | Enables |
@@ -236,7 +236,7 @@ To let users choose their preferred language and persist it in their session, ad
 // src/http/handlers/locale.rs
 use laravel::config::Section;
 use laravel::prelude::*;
-use laravel_rust_translation::LocalizationConfig;
+use laravel_rust_translation::{LocalizationConfig, supported_locale};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -250,17 +250,19 @@ pub async fn update(
     session: Session,
     Valid(input): Valid<UpdateLocale>,
 ) -> laravel::Result<Redirect> {
-    if !config.supported_locales.iter().any(|l| l == &input.locale) {
+    // Accepts the same locales as `SetLocale`: `APP_SUPPORTED_LOCALES`, or the locales in
+    // `lang/` when that is empty. Returns the supported spelling ("pt-br" -> "pt_BR").
+    let Some(locale) = supported_locale(&input.locale) else {
         laravel::abort!(422);
-    }
+    };
 
-    session.put(&config.session_key, &input.locale);
+    session.put(&config.session_key, &locale);
 
     Ok(Redirect::back())
 }
 ```
 
-Then register `route.put("/locale", locale::update)` in `src/routes/web.rs`. (`SetLocale` validates the session value against the allow-list on every request anyway, so an unsupported value is ignored rather than trusted.)
+Then register `route.put("/locale", locale::update)` in `src/routes/web.rs`. `supported_locales()` returns the whole allow-list, for building the language menu. (`SetLocale` validates the session value against the allow-list on every request anyway, so an unsupported value is ignored rather than trusted.)
 
 <a name="defining-translation-strings"></a>
 ## Defining translation strings
@@ -588,7 +590,7 @@ For applications that need automated translation of dynamic user content or want
 
 ```toml
 [dependencies]
-laravel-rust-translation = { version = "0.1.0-beta.1", features = ["libretranslate"] }
+laravel-rust-translation = { version = "0.1.0-beta.2", features = ["libretranslate"] }
 ```
 
 The built-in `LibreTranslate` client uses `laravel::http::client` and `laravel::cache`, so it integrates directly with Laravel's HTTP faking, timeouts, tracing, and configured cache store.
@@ -625,7 +627,7 @@ pub async fn show(
 }
 ```
 
-Pass `None` as the source language to let LibreTranslate auto-detect the input language, or `Some("en")` when the source language is known. Locale tags are sent with a dash (`pt_BR` becomes `pt-BR`), which is how LibreTranslate names regional languages. `translate_cached` stores results in `laravel::cache` for `LIBRETRANSLATE_CACHE_TTL` seconds (keyed by a SHA-256 hash of the text, so keys stay stable across deployments) and `translate_many` translates a batch in a single request.
+Pass `None` as the source language to let LibreTranslate auto-detect the input language, or `Some("en")` when the source language is known. Locale tags are mapped to the server's language codes: `pt_BR` is sent as `pt-BR`, and a region the server doesn't support falls back to its language (`es_MX` is sent as `es`). The server's language list is fetched once, the first time a regional tag needs it. `translate_cached` stores results in `laravel::cache` for `LIBRETRANSLATE_CACHE_TTL` seconds (keyed by a SHA-256 hash of the text, so keys stay stable across deployments) and `translate_many` translates a batch in a single request.
 
 <a name="detecting-languages"></a>
 ### Detecting languages

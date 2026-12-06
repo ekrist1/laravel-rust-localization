@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use laravel::embed::Embedded;
@@ -100,6 +101,9 @@ pub struct TranslationLoader {
     cache: RwLock<CatalogCache>,
     exports: RwLock<HashMap<(String, String), Catalog>>,
     available: RwLock<Option<Arc<Vec<String>>>>,
+    /// Bumped by [`clear_cache`](Self::clear_cache). A load that started before a clear doesn't
+    /// store its (possibly stale) result afterwards.
+    generation: AtomicU64,
 }
 
 impl TranslationLoader {
@@ -120,6 +124,7 @@ impl TranslationLoader {
             cache: RwLock::default(),
             exports: RwLock::default(),
             available: RwLock::default(),
+            generation: AtomicU64::new(0),
         }
     }
 
@@ -148,18 +153,23 @@ impl TranslationLoader {
     /// Clears cached translation catalogs, exports, and the list of available locales so
     /// subsequent reads reload from disk.
     pub fn clear_cache(&self) {
-        self.cache
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-        self.exports
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-        *self
+        // Hold every lock while bumping the generation, so an insert either lands before the
+        // clear (and is cleared) or sees the new generation (and is skipped).
+        let mut cache = self.cache.write().unwrap_or_else(PoisonError::into_inner);
+        let mut exports = self.exports.write().unwrap_or_else(PoisonError::into_inner);
+        let mut available = self
             .available
             .write()
-            .unwrap_or_else(PoisonError::into_inner) = None;
+            .unwrap_or_else(PoisonError::into_inner);
+
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        cache.clear();
+        exports.clear();
+        *available = None;
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
     }
 
     /// Returns the locales that have translation files in the application's `lang/` directory:
@@ -178,6 +188,7 @@ impl TranslationLoader {
             return Arc::clone(cached);
         }
 
+        let generation = self.generation();
         let mut locales = BTreeSet::new();
         if let Ok(entries) = fs::read_dir(&self.directory) {
             for entry in entries.flatten() {
@@ -201,10 +212,13 @@ impl TranslationLoader {
 
         let locales = Arc::new(locales.into_iter().collect::<Vec<_>>());
         if !self.debug {
-            *self
+            let mut available = self
                 .available
                 .write()
-                .unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&locales));
+                .unwrap_or_else(PoisonError::into_inner);
+            if self.generation() == generation {
+                *available = Some(Arc::clone(&locales));
+            }
         }
         locales
     }
@@ -258,10 +272,13 @@ impl TranslationLoader {
             return cached.clone();
         }
 
+        let generation = self.generation();
         let loaded = load().map(Arc::new);
 
         let mut cache = self.cache.write().unwrap_or_else(PoisonError::into_inner);
-        if loaded.is_some() || cache.len() < MAX_CACHED_CATALOGS {
+        if self.generation() == generation
+            && (loaded.is_some() || cache.len() < MAX_CACHED_CATALOGS)
+        {
             cache.insert(key, loaded.clone());
         }
 
@@ -293,6 +310,7 @@ impl TranslationLoader {
             return Arc::clone(cached);
         }
 
+        let generation = self.generation();
         let mut merged = if locale.eq_ignore_ascii_case(fallback) {
             Map::new()
         } else {
@@ -303,7 +321,7 @@ impl TranslationLoader {
 
         if !self.debug {
             let mut exports = self.exports.write().unwrap_or_else(PoisonError::into_inner);
-            if exports.len() < MAX_CACHED_EXPORTS {
+            if self.generation() == generation && exports.len() < MAX_CACHED_EXPORTS {
                 exports.insert(cache_key, Arc::clone(&merged));
             }
         }
@@ -620,6 +638,26 @@ mod tests {
 
         loader.clear_cache();
         assert_eq!(loader.export("en", "en")["messages"]["hi"], "Hello");
+    }
+
+    #[test]
+    fn a_load_that_overlaps_a_cache_clear_is_not_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let loader = TranslationLoader::new(dir.path().to_path_buf(), "lang".into(), false);
+        let key = CacheKey::Json(None, "en".to_owned());
+
+        // The file is read, then the cache is cleared before the result is stored.
+        let loaded = loader.cached(key.clone(), || {
+            loader.clear_cache();
+            Some(Map::from_iter([("old".to_owned(), Value::from("stale"))]))
+        });
+
+        assert!(loaded.is_some());
+        assert!(!loader.cache.read().unwrap().contains_key(&key));
+
+        // A load with no clear in between is cached as usual.
+        let _ = loader.cached(key.clone(), || None);
+        assert!(loader.cache.read().unwrap().contains_key(&key));
     }
 
     #[cfg(unix)]
