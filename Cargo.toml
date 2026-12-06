@@ -10,7 +10,7 @@ documentation = "https://docs.rs/laravel-rust-translation"
 repository = "https://github.com/ekrist1/laravel-rust-localization"
 keywords = ["laravel", "localization", "i18n", "translation", "libretranslate"]
 categories = ["internationalization", "localization", "web-programming"]
-exclude = ["/target/", ".github/", ".gitignore"]
+exclude = ["/target/", ".github/", ".gitignore", "skills/*/evals/"]
 
 [package.metadata.docs.rs]
 all-features = true

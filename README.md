@@ -46,6 +46,17 @@ let apples = tc!("messages.apples", basket.len());
 
 Read the full Laravel-style usage guide in [docs/localization.md](docs/localization.md), and the API reference on [docs.rs](https://docs.rs/laravel-rust-translation).
 
+## AI agent skill
+
+The repository ships an [agent skill](skills/laravel-rust-translation/SKILL.md) that teaches coding agents (Claude Code and other tools that read `SKILL.md` skills) how to use this crate correctly. Install it into a project by copying the folder:
+
+```shell
+mkdir -p .claude/skills
+cp -r path/to/laravel-rust-localization/skills/laravel-rust-translation .claude/skills/
+```
+
+From `0.1.0-beta.2` on, it's also included in the published crate, under `~/.cargo/registry/src/*/laravel-rust-translation-*/skills/`.
+
 ## Minimum supported Rust version
 
 Rust 1.99 (edition 2024).
