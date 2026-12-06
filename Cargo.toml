@@ -7,6 +7,7 @@ description = "Laravel-style localization and optional LibreTranslate support fo
 license = "MIT"
 readme = "README.md"
 documentation = "https://docs.rs/laravel-rust-localization"
+repository = "https://github.com/ekrist1/laravel-rust-localization"
 keywords = ["laravel", "localization", "i18n", "translation", "libretranslate"]
 categories = ["internationalization", "localization", "web-programming"]
 exclude = ["/target/", ".github/", ".gitignore"]
