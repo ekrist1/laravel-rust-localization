@@ -1,0 +1,28 @@
+# Build output
+/target/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and IDEs
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+.\#*
+\#*\#
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Tooling leftovers
+*.orig
+*.rej
+*.profraw
+*.profdata
+/lcov.info

@@ -1,0 +1,9 @@
+{
+  "welcome": "Welcome, :name!",
+  "greeting": "Hello :Name (:NAME)!",
+  "nav": {
+    "home": "Home",
+    "only_en": "English Only"
+  },
+  "apples": "{0} There are none|[1,19] There are some (:count)|[20,*] There are many (:count)"
+}

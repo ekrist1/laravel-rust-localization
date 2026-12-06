@@ -1,0 +1,8 @@
+{
+  "welcome": "¡Bienvenido, :name!",
+  "greeting": "¡Hola :Name (:NAME)!",
+  "nav": {
+    "home": "Inicio"
+  },
+  "apples": "{0} No hay ninguna|[1,19] Hay algunas (:count)|[20,*] Hay muchas (:count)"
+}

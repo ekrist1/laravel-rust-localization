@@ -1,0 +1,66 @@
+# Laravel Rust Localization
+
+Laravel-style localization and optional [LibreTranslate](https://libretranslate.com/) support for [Laravel for Rust](https://laravel.com/rust).
+
+> **Status: beta.** `0.1.0-beta.1` is the first public pre-release. The API may still change before `0.1.0`; feedback and bug reports are very welcome.
+
+## Installation
+
+```shell
+cargo add laravel-rust-localization@0.1.0-beta.1 --features minijinja,inertia
+```
+
+Register the service provider in `src/app.rs`:
+
+```rust
+use laravel_rust_localization::LocalizationServiceProvider;
+
+Application::configure().with_providers(|providers| {
+    providers.add(LocalizationServiceProvider);
+});
+```
+
+Then translate anywhere in your application:
+
+```rust
+use laravel_rust_localization::prelude::*;
+
+let greeting = t!("messages.welcome", name => "Taylor");
+let apples = tc!("messages.apples", basket.len());
+```
+
+## Features
+
+- **JSON translation catalogs** supporting both grouped dot-notation files (`lang/{locale}/{group}.json`) and string-keyed files (`lang/{locale}.json`), with production caching, `APP_DEBUG` hot reload, and boot-time validation.
+- **Per-request locale** stored in `laravel::context` (`locale()`, `set_locale()`, `is_locale()`), plus per-future `with_locale()` and `with_preferred_locale()` scopes that are safe under concurrency.
+- **Helpers that work everywhere in the application**: `t!`, `tc!`, `__()`, `trans()`, and `choice()` in handlers on any route group, spawned tasks, queued jobs, and console commands.
+- **Parameter casing & pluralization** matching Laravel PHP (`:name`, `:Name`, `:NAME`; `{0}` / `[1,19]` / `[20,*]` selectors with automatic `:count`; Laravel's plural rules).
+- **`SetLocale` middleware** with query, session, cookie, and RFC 9110 `Accept-Language` negotiation against an allow-list (by default, the locales present in `lang/`), and a `Content-Language` header.
+- **Package namespaces & vendor overrides** via `LangSource::Embedded(laravel::embed!(...))` or `LangSource::Directory` and `lang/vendor/{namespace}/...`.
+- **Optional MiniJinja helpers** (`features = ["minijinja"]`): `__()`, `trans()`, `trans_choice()`, `locale()`, and `app_locale`.
+- **Optional Inertia sharing** (`features = ["inertia"]`): `inertia::shared()` with a cached, merged dictionary.
+- **Optional LibreTranslate client** (`features = ["libretranslate"]`): `MachineTranslator` trait backed by `laravel::http::client` + `laravel::cache`, and a placeholder-safe `laravel lang:translate`.
+- **Console commands**: `lang:publish`, `lang:missing` (CI-friendly exit code), and `lang:translate`.
+
+## Documentation
+
+Read the full Laravel-style usage guide in [docs/localization.md](docs/localization.md), and the API reference on [docs.rs](https://docs.rs/laravel-rust-localization).
+
+## Minimum supported Rust version
+
+Rust 1.99 (edition 2024).
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a pull request, please run:
+
+```shell
+cargo fmt --check
+cargo clippy --all-features --all-targets
+cargo test --all-features
+cargo test --no-default-features
+```
+
+## License
+
+Laravel Rust Localization is open-source software licensed under the [MIT license](LICENSE).
