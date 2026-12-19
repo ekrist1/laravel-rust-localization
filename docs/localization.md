@@ -37,7 +37,7 @@
 Because a Laravel for Rust server handles many requests concurrently in one process, the active locale is stored in [the request context](https://github.com/laravel/rust-framework/blob/0.x/docs/context.md) rather than a global variable. Concurrent users never interfere with one another, and the locale flows automatically into views and queued jobs.
 
 > [!NOTE]
-> This package is in **beta**. The API may still change before `0.1.0`; please report anything surprising.
+> This package is in **beta**. The API may still change before `0.2.0`; please report anything surprising.
 
 <a name="installation"></a>
 ## Installation
@@ -45,14 +45,16 @@ Because a Laravel for Rust server handles many requests concurrently in one proc
 Add `laravel-rust-translation` to your application, enabling the optional Cargo features that match the parts of Laravel your application uses:
 
 ```shell
-cargo add laravel-rust-translation@0.1.0-beta.2 --features minijinja,inertia
+cargo add laravel-rust-translation@0.2.0-beta.1 --features minijinja,inertia
 ```
 
 ```toml
 # Cargo.toml
 [dependencies]
-laravel-rust-translation = { version = "0.1.0-beta.2", features = ["minijinja", "inertia"] }
+laravel-rust-translation = { version = "0.2.0-beta.1", features = ["minijinja", "inertia"] }
 ```
+
+This version requires Laravel for Rust 0.4.0. Applications on Laravel for Rust 0.2 can use `0.1.0-beta.2`.
 
 | Feature | Enables |
 | --- | --- |
@@ -590,7 +592,7 @@ For applications that need automated translation of dynamic user content or want
 
 ```toml
 [dependencies]
-laravel-rust-translation = { version = "0.1.0-beta.2", features = ["libretranslate"] }
+laravel-rust-translation = { version = "0.2.0-beta.1", features = ["libretranslate"] }
 ```
 
 The built-in `LibreTranslate` client uses `laravel::http::client` and `laravel::cache`, so it integrates directly with Laravel's HTTP faking, timeouts, tracing, and configured cache store.
