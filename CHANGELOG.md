@@ -6,11 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.2.0-beta.1] - Unreleased
+Proposed as `0.2.0-beta.1`; the release date and tag are left to the maintainer.
 
 ### Changed
 
-- Requires Laravel for Rust 0.4.0 (`laravel-rust = "=0.4.0"`) instead of 0.2. The public API is unchanged. Applications on Laravel for Rust 0.2 can keep using `0.1.0-beta.2`.
+- Requires Laravel for Rust 0.4 (`laravel-rust = "0.4"`) instead of 0.2. This crate's own API is unchanged; its types now implement Laravel for Rust 0.4's traits. Applications on Laravel for Rust 0.2 can keep using `0.1.0-beta.2`.
 
 ## [0.1.0-beta.2] - 2026-12-06
 
@@ -49,6 +49,5 @@ First public beta.
 - `lang:publish` and `lang:missing` console commands.
 
 [Unreleased]: https://github.com/ekrist1/laravel-rust-localization/compare/v0.1.0-beta.2...HEAD
-[0.2.0-beta.1]: https://github.com/ekrist1/laravel-rust-localization/compare/v0.1.0-beta.2...HEAD
 [0.1.0-beta.2]: https://crates.io/crates/laravel-rust-translation/0.1.0-beta.2
 [0.1.0-beta.1]: https://crates.io/crates/laravel-rust-translation/0.1.0-beta.1

@@ -10,7 +10,7 @@ Laravel-style localization and optional [LibreTranslate](https://libretranslate.
 cargo add laravel-rust-translation@0.2.0-beta.1 --features minijinja,inertia
 ```
 
-This version requires Laravel for Rust 0.4.0 (see [Laravel for Rust versions](#laravel-for-rust-versions)).
+This version requires Laravel for Rust 0.4 (see [Laravel for Rust versions](#laravel-for-rust-versions)).
 
 Register the service provider in `src/app.rs`:
 
@@ -63,8 +63,10 @@ It's also included in the published crate, under `~/.cargo/registry/src/*/larave
 
 | laravel-rust-translation | Laravel for Rust |
 | --- | --- |
-| `0.2.0-beta.1` | `0.4.0` |
+| `0.2.0-beta.1` | `0.4` |
 | `0.1.0-beta.1`, `0.1.0-beta.2` | `0.2` |
+
+No release supports Laravel for Rust 0.3.
 
 ## Minimum supported Rust version
 

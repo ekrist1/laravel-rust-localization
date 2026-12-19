@@ -54,7 +54,7 @@ cargo add laravel-rust-translation@0.2.0-beta.1 --features minijinja,inertia
 laravel-rust-translation = { version = "0.2.0-beta.1", features = ["minijinja", "inertia"] }
 ```
 
-This version requires Laravel for Rust 0.4.0. Applications on Laravel for Rust 0.2 can use `0.1.0-beta.2`.
+This version requires Laravel for Rust 0.4. Applications on Laravel for Rust 0.2 can use `0.1.0-beta.2`.
 
 | Feature | Enables |
 | --- | --- |

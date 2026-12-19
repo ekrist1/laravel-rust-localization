@@ -20,7 +20,7 @@ Laravel-style localization for [Laravel for Rust](https://laravel.com/rust). Thi
 laravel-rust-translation = { version = "0.2.0-beta.1", features = ["minijinja", "inertia"] }
 ```
 
-`0.2.0-beta.1` requires Laravel for Rust 0.4.0 (it pins `laravel-rust = "=0.4.0"`). An app still on Laravel for Rust 0.2 needs `0.1.0-beta.2`.
+`0.2.0-beta.1` requires Laravel for Rust 0.4 (`laravel-rust = "0.4"`). An app still on Laravel for Rust 0.2 needs `0.1.0-beta.2`; no release supports 0.3.
 
 | Feature | Adds |
 | --- | --- |
