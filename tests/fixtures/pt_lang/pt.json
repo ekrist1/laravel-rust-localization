@@ -1,0 +1,6 @@
+{
+  "auth.sign_in.title": "Entrar na conta",
+  "auth.sign_in.greeting": "Olá, :name!",
+  "cards.due": "Tens :count cartão para rever|Tens :count cartões para rever",
+  "tests.questions": "{0} Sem perguntas|{1} Uma pergunta|[2,*] :count perguntas"
+}

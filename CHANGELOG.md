@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+Proposed as `0.2.0-beta.1`; the release date and tag are left to the maintainer.
+
+### Changed
+
+- Requires Laravel for Rust 0.4 (`laravel-rust = "0.4"`) instead of 0.2. This crate's own API is unchanged; its types now implement Laravel for Rust 0.4's traits. Applications on Laravel for Rust 0.2 can keep using `0.1.0-beta.2`.
+
 ## [0.1.0-beta.2] - 2026-12-06
 
 ### Added
