@@ -132,6 +132,11 @@ fn configure_routes() -> ApplicationBuilder {
                     Ok(Json(serde_json::to_value(shared)?))
                 },
             );
+
+            #[cfg(feature = "inertia")]
+            route.get("/inertia-page", async || {
+                laravel::inertia::render("Home", ())
+            });
         });
 
         routing.api(|route| {
@@ -158,6 +163,43 @@ fn create_with_empty_allow_list() -> Application {
             config.section_mut::<LocalizationConfig>().supported_locales = Vec::new();
         })
         .create()
+}
+
+/// A Portuguese-only application whose `lang/pt.json` uses dotted string keys.
+fn configure_portuguese() -> ApplicationBuilder {
+    configure_routes().with_config(|config, _| {
+        let localization = config.section_mut::<LocalizationConfig>();
+        localization.locale = "pt".to_owned();
+        localization.fallback_locale = "pt".to_owned();
+        localization.supported_locales = vec!["pt".to_owned()];
+        localization.path = "tests/fixtures/pt_lang".into();
+    })
+}
+
+fn create_portuguese() -> Application {
+    configure_portuguese().create()
+}
+
+#[cfg(feature = "inertia")]
+struct HandleInertiaRequests;
+
+#[cfg(feature = "inertia")]
+impl laravel::inertia::Middleware for HandleInertiaRequests {
+    fn root_view(
+        &self,
+        page: &laravel::inertia::RootPage<'_>,
+    ) -> laravel::Result<laravel::view::Html> {
+        Ok(page.body())
+    }
+
+    async fn share(&self, _request: &Request) -> laravel::Result<laravel::inertia::Props> {
+        let i18n = laravel_rust_translation::inertia::shared().await?;
+
+        Ok(laravel::inertia::props! {
+            locale => i18n.locale,
+            translations => i18n.translations,
+        })
+    }
 }
 
 fn write(path: &Path, contents: &str) {
@@ -700,6 +742,113 @@ async fn inertia_shared_payload_merges_active_and_fallback_translations(app: App
     assert_eq!(payload["translations"]["shop::Invoice"], "Invoice");
 }
 
+#[laravel::test(app = create_portuguese)]
+async fn string_keys_with_dots_translate_from_the_flat_json_file(app: Application) {
+    app.scope(async || {
+        assert_eq!(t!("auth.sign_in.title"), "Entrar na conta");
+        assert_eq!(__("auth.sign_in.title"), "Entrar na conta");
+        assert_eq!(t!("auth.sign_in.greeting", name => "Ana"), "Olá, Ana!");
+        assert_eq!(t!("auth.sign_in.greeting", name => "ana"), "Olá, ana!");
+        assert_eq!(t!("auth.sign_up.title"), "auth.sign_up.title");
+    })
+    .await;
+}
+
+#[laravel::test(app = create_portuguese)]
+async fn portuguese_plurals_follow_laravel_rules(app: Application) {
+    let translator = app.resolve::<Translator>().await;
+
+    app.scope(async || {
+        // `pt` (European Portuguese) is singular only for 1, like English.
+        assert_eq!(tc!("cards.due", 0), "Tens 0 cartões para rever");
+        assert_eq!(tc!("cards.due", 1), "Tens 1 cartão para rever");
+        assert_eq!(tc!("cards.due", 2), "Tens 2 cartões para rever");
+        assert_eq!(tc!("tests.questions", 0), "Sem perguntas");
+        assert_eq!(tc!("tests.questions", 1), "Uma pergunta");
+        assert_eq!(tc!("tests.questions", 7), "7 perguntas");
+    })
+    .await;
+
+    // `pt_PT` has no file of its own, so it falls back to `pt`.
+    assert_eq!(
+        translator.choice_for("cards.due", 0, &[], "pt_PT"),
+        "Tens 0 cartões para rever"
+    );
+    // `pt_BR` treats 0 as singular.
+    assert_eq!(
+        translator.choice_for("cards.due", 0, &[], "pt_BR"),
+        "Você tem 0 cartão para revisar"
+    );
+    assert_eq!(
+        translator.choice_for("cards.due", 2, &[], "pt_BR"),
+        "Você tem 2 cartões para revisar"
+    );
+}
+
+#[laravel::test(app = create_portuguese)]
+async fn portuguese_and_unsupported_browsers_negotiate_the_only_locale(app: Application) {
+    for header in ["pt-PT,pt;q=0.9,en;q=0.8", "pt-BR", "en-GB,en;q=0.9"] {
+        app.get("/locale-info")
+            .header("accept-language", header)
+            .await
+            .assert_ok()
+            .assert_header("content-language", "pt")
+            .assert_see("pt:false");
+    }
+}
+
+#[cfg(feature = "inertia")]
+#[laravel::test]
+async fn inertia_middleware_shares_the_string_keyed_dictionary() {
+    let app = configure_portuguese()
+        .with_config(|config, _| {
+            config.section_mut::<LocalizationConfig>().supported_locales =
+                vec!["pt".to_owned(), "pt_BR".to_owned()];
+        })
+        .with_middleware(|middleware, _| {
+            middleware.web(|web| {
+                web.append(laravel::inertia::middleware(HandleInertiaRequests));
+            });
+        })
+        .create();
+
+    let response = app
+        .get("/inertia-page")
+        .header("accept-language", "pt-PT,pt;q=0.9")
+        .await;
+
+    response
+        .assert_ok()
+        .assert_header("content-language", "pt")
+        .assert_inertia()
+        .component("Home")
+        .equals("locale", "pt")
+        .satisfies(
+            "translations",
+            |translations: serde_json::Map<String, serde_json::Value>| {
+                translations["auth.sign_in.title"] == "Entrar na conta"
+                    && translations["auth.sign_in.greeting"] == "Olá, :name!"
+                    && translations["cards.due"]
+                        == "Tens :count cartão para rever|Tens :count cartões para rever"
+            },
+        );
+
+    // `SetLocale` runs before `HandleInertiaRequests`, so `share` sees the negotiated locale.
+    app.get("/inertia-page")
+        .header("accept-language", "pt-BR")
+        .await
+        .assert_inertia()
+        .equals("locale", "pt_BR")
+        .satisfies(
+            "translations",
+            |translations: serde_json::Map<String, serde_json::Value>| {
+                translations["cards.due"]
+                    == "Você tem :count cartão para revisar|Você tem :count cartões para revisar"
+                    && translations["auth.sign_in.title"] == "Entrar na conta"
+            },
+        );
+}
+
 #[laravel::test]
 async fn lang_publish_and_lang_missing_commands_work() {
     let dir = tempfile::tempdir().unwrap();
@@ -726,6 +875,19 @@ async fn lang_publish_and_lang_missing_commands_work() {
     let missing = app.command("lang:missing es").await;
     missing.assert_exit_code(1);
     missing.assert_output_contains("messages.welcome");
+}
+
+#[laravel::test(app = create_portuguese)]
+async fn lang_missing_exits_with_one_only_when_keys_are_missing(app: Application) {
+    // The source defaults to `APP_LOCALE` (`pt`), which has keys `pt_BR` lacks.
+    let missing = app.command("lang:missing pt_BR").await;
+    missing.assert_exit_code(1);
+    missing.assert_output_contains("auth.sign_in.title");
+    missing.assert_output_missing("cards.due");
+
+    app.command("lang:missing pt --source pt_BR")
+        .await
+        .assert_exit_code(0);
 }
 
 #[laravel::test(app = create)]

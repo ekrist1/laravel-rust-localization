@@ -265,6 +265,9 @@ mod tests {
         assert_eq!(choose(line, 0, "pt_BR"), "Um arquivo");
         assert_eq!(choose(line, 0, "pt-BR"), "Um arquivo");
         assert_eq!(choose(line, 0, "pt"), ":count arquivos");
+        assert_eq!(choose(line, 0, "pt_PT"), ":count arquivos");
+        assert_eq!(choose(line, 0, "pt-PT"), ":count arquivos");
+        assert_eq!(choose(line, 1, "pt_PT"), "Um arquivo");
         assert_eq!(choose(line, 2, "pt_BR"), ":count arquivos");
     }
 
