@@ -180,6 +180,19 @@ fn create_portuguese() -> Application {
     configure_portuguese().create()
 }
 
+/// The Portuguese application with `pt_BR` as a second supported locale. `pt_BR` comes first,
+/// so `pt-PT` has to match `pt` by its primary subtag rather than by prefix.
+fn configure_portuguese_with_brazilian() -> ApplicationBuilder {
+    configure_portuguese().with_config(|config, _| {
+        config.section_mut::<LocalizationConfig>().supported_locales =
+            vec!["pt_BR".to_owned(), "pt".to_owned()];
+    })
+}
+
+fn create_portuguese_with_brazilian() -> Application {
+    configure_portuguese_with_brazilian().create()
+}
+
 #[cfg(feature = "inertia")]
 struct HandleInertiaRequests;
 
@@ -769,10 +782,14 @@ async fn portuguese_plurals_follow_laravel_rules(app: Application) {
     })
     .await;
 
-    // `pt_PT` has no file of its own, so it falls back to `pt`.
+    // `pt_PT` has its own file, so its line is pluralized with the `pt_PT` rule: 0 is plural.
     assert_eq!(
         translator.choice_for("cards.due", 0, &[], "pt_PT"),
-        "Tens 0 cartões para rever"
+        "Tens 0 cartões por rever"
+    );
+    assert_eq!(
+        translator.choice_for("cards.due", 1, &[], "pt_PT"),
+        "Tens 1 cartão por rever"
     );
     // `pt_BR` treats 0 as singular.
     assert_eq!(
@@ -785,26 +802,26 @@ async fn portuguese_plurals_follow_laravel_rules(app: Application) {
     );
 }
 
-#[laravel::test(app = create_portuguese)]
-async fn portuguese_and_unsupported_browsers_negotiate_the_only_locale(app: Application) {
-    for header in ["pt-PT,pt;q=0.9,en;q=0.8", "pt-BR", "en-GB,en;q=0.9"] {
+#[laravel::test(app = create_portuguese_with_brazilian)]
+async fn accept_language_picks_pt_or_pt_br_and_falls_back_to_pt(app: Application) {
+    for (header, locale, content_language) in [
+        ("pt-PT,pt;q=0.9,en;q=0.8", "pt", "pt"),
+        ("pt-BR", "pt_BR", "pt-BR"),
+        ("en-GB,en;q=0.9", "pt", "pt"),
+    ] {
         app.get("/locale-info")
             .header("accept-language", header)
             .await
             .assert_ok()
-            .assert_header("content-language", "pt")
-            .assert_see("pt:false");
+            .assert_header("content-language", content_language)
+            .assert_see(&format!("{locale}:false"));
     }
 }
 
 #[cfg(feature = "inertia")]
 #[laravel::test]
 async fn inertia_middleware_shares_the_string_keyed_dictionary() {
-    let app = configure_portuguese()
-        .with_config(|config, _| {
-            config.section_mut::<LocalizationConfig>().supported_locales =
-                vec!["pt".to_owned(), "pt_BR".to_owned()];
-        })
+    let app = configure_portuguese_with_brazilian()
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
                 web.append(laravel::inertia::middleware(HandleInertiaRequests));
@@ -879,7 +896,8 @@ async fn lang_publish_and_lang_missing_commands_work() {
 
 #[laravel::test(app = create_portuguese)]
 async fn lang_missing_exits_with_one_only_when_keys_are_missing(app: Application) {
-    // The source defaults to `APP_LOCALE` (`pt`), which has keys `pt_BR` lacks.
+    // The source defaults to the configured locale, `pt` (set by `configure_portuguese`), which
+    // has keys `pt_BR` lacks.
     let missing = app.command("lang:missing pt_BR").await;
     missing.assert_exit_code(1);
     missing.assert_output_contains("auth.sign_in.title");
